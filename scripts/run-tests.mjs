@@ -33,6 +33,7 @@ const NODE_TEST_FILES = [
   'src/schema-consistency.test.js',
   'src/feature-flags.test.js',
   'src/routes/api.blood-type-proof.test.js',
+  'src/routes/pro.test.js',
 ];
 
 let failures = 0;

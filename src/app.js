@@ -9,6 +9,7 @@ import apiRoutes from './routes/api.js';
 import chatRoutes from './routes/chat.js';
 import sosRoutes from './routes/sos.js';
 import trainingRoutes from './routes/training.js';
+import proRoutes from './routes/pro.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -89,6 +90,8 @@ export function createApp() {
       'GET /api/training/modules', 'POST /api/training/:moduleId/complete',
       'GET /api/medical-record/qr', 'POST /api/medical-record/qr/regenerate',
       'GET /api/public/medical-card/:id.png', 'GET /api/public/medical-card/:id.json',
+      'POST/DELETE/GET /api/medical-record/blood-type-proof (derrière BLOOD_TYPE_VERIFICATION_ENABLED)',
+      'GET /api/pro/blood-type/queue', 'GET /api/pro/blood-type/:userId/proof-url', 'POST /api/pro/blood-type/:userId/decision (médecin, lot 16b)',
     ],
   }));
 
@@ -97,6 +100,7 @@ export function createApp() {
   app.use('/api', chatRoutes);
   app.use('/api', sosRoutes);
   app.use('/api', trainingRoutes);
+  app.use('/api', proRoutes);
 
   return app;
 }

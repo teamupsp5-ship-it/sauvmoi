@@ -4,7 +4,7 @@ import { TIPS, RESCUERS, DEMO_USER } from '../data/seed.js';
 import { EMERGENCY_NUMBERS } from '../data/emergency-numbers.js';
 import { supabase } from '../supabase.js';
 import { requireAuth } from './auth.js';
-import { validateProofDataUrl } from '../validate.js';
+import { validateProofDataUrl, validateImageFileBytes } from '../validate.js';
 import { isBloodTypeVerificationGloballyEnabled, isBloodTypeVerificationEnabledForUser } from '../feature-flags.js';
 import QRCode from 'qrcode';
 import sharp from 'sharp';
@@ -311,7 +311,7 @@ const MAX_PROOF_BYTES = 5 * 1024 * 1024; // 5 Mo, même limite que la photo de p
 // le client — tout arrive en data URL, sans nom) : sert au chemin de
 // stockage et au Content-Type de relecture.
 const PROOF_EXT_BY_MIME = {
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
 };
 
 // ─── Justificatif de groupe sanguin (lot 8) ──────────────────────────────────
@@ -343,9 +343,17 @@ router.post('/medical-record/blood-type-proof', requireAuth, async (req, res) =>
     const path = `${req.user.id}/proof.${ext}`;
     const buffer = Buffer.from(file.slice(file.indexOf(',') + 1), 'base64');
 
+    // Lot 16b : le MIME déclaré par la data URL (déjà validé ci-dessus) ne
+    // garantit rien sur le contenu réel — un fichier quelconque renommé en
+    // "data:image/jpeg;base64,..." passerait sinon sans être inspecté.
+    const bytesCheck = validateImageFileBytes(buffer, check.mime);
+    if (!bytesCheck.ok) return res.status(400).json({ error: bytesCheck.error });
+
     // Ancien fichier supprimé s'il avait une extension différente — upsert
     // écrase déjà le même chemin, mais pas un chemin différent (ex. un
-    // ancien PDF remplacé par un JPEG ne serait jamais nettoyé sinon).
+    // ancien PDF remplacé par un JPEG ne serait jamais nettoyé sinon — le
+    // PDF n'est plus accepté en entrée depuis le lot 16b, mais un ancien
+    // justificatif PDF antérieur à ce lot peut encore exister en Storage).
     if (current?.blood_type_proof_path && current.blood_type_proof_path !== path) {
       await supabase.storage.from('blood-type-proofs').remove([current.blood_type_proof_path]);
     }
@@ -356,14 +364,16 @@ router.post('/medical-record/blood-type-proof', requireAuth, async (req, res) =>
     if (uploadErr) throw uploadErr;
 
     // Un ajout de justificatif n'est JAMAIS une validation : statut "en
-    // attente" jusqu'à ce qu'un médecin l'examine (aucune interface de
-    // validation n'existe encore, voir blood_type_verified_by) — jamais
-    // "vérifié" ici, même si l'écriture réussit.
+    // attente" jusqu'à ce qu'un médecin l'examine (routes/pro.js, lot 16b)
+    // — jamais "vérifié" ici, même si l'écriture réussit.
+    // blood_type_proof_uploaded_at (lot 16a-SQL) : sert à trier la file
+    // d'attente médecin par ancienneté.
     const { data: updatedProfile, error: updateErr } = await supabase
       .from('profiles')
       .update({
         blood_type_status: 'pending',
         blood_type_proof_path: path,
+        blood_type_proof_uploaded_at: new Date().toISOString(),
         blood_type_verified_at: null,
         blood_type_verified_by: null,
         updated_at: new Date().toISOString(),
