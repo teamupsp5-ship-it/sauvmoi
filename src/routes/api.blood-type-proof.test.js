@@ -142,3 +142,19 @@ test('Drapeau global ON -> fonctionne aussi pour un profil normal', async () => 
     });
   });
 });
+
+test('POST — un nouvel envoi efface le motif de refus précédent (lot 16d)', async () => {
+  await withGlobalFlag('true', async () => {
+    await withServer(async (base) => {
+      const profile = db.profiles.find((p) => p.id === 'user-normal');
+      profile.blood_type_last_rejection_code = 'type_mismatch';
+      profile.blood_type_last_rejection_note = 'ancien refus';
+      const res = await postProof(base, TOKEN_NORMAL);
+      assert.equal(res.status, 200);
+      assert.equal(profile.blood_type_last_rejection_code, null);
+      assert.equal(profile.blood_type_last_rejection_note, null);
+      // Nettoyage.
+      await deleteProof(base, TOKEN_NORMAL);
+    });
+  });
+});

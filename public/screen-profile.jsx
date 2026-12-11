@@ -863,6 +863,25 @@ function ProfileMedical({ nav }) {
               {med.bloodType && (
                 <>
                   <BloodTypeStatusNote t={t} status={med.bloodTypeStatus} />
+                  {/* Motif de refus (lot 16d) — visible uniquement sur cet
+                      écran, jamais sur la fiche QR/PNG publique (ni l'une
+                      ni l'autre ne lisent blood_type_last_rejection_code/
+                      _note, voir loadMedicalCardData dans routes/api.js).
+                      Effacé dès un nouvel envoi ou un changement de
+                      bloodType (voir routes/api.js et routes/auth.js). */}
+                  {med.bloodTypeStatus === 'declared' && med.bloodTypeRejectionCode && (
+                    <div style={{ marginTop: 10 }}>
+                      <Banner
+                        variant="warning" icon="alert-circle" stacked
+                        title={t('profile.blood_type_rejected_banner_title')}
+                        text={
+                          t('profile.blood_type_rejection_' + med.bloodTypeRejectionCode)
+                          + (med.bloodTypeRejectionNote ? ' — ' + med.bloodTypeRejectionNote : '')
+                          + ' ' + t('profile.blood_type_rejected_banner_cta')
+                        }
+                      />
+                    </div>
+                  )}
                   {proofUiEnabled && (
                   <>
                   <input

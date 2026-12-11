@@ -31,6 +31,9 @@ const { supabase: fakeSupabase, db } = createFakeSupabase({
       id: USER_ID, name: 'Jean Testeur', birthdate: '1990-01-01', blood_type: 'O+',
       allergies: 'Pénicilline', conditions: '', qr_generated_at: null,
       blood_type_status: 'declared', blood_type_proof_path: null,
+      // Lot 16d — motif de refus présent sur le profil, pour vérifier
+      // ci-dessous qu'il ne fuite JAMAIS sur la fiche publique.
+      blood_type_last_rejection_code: 'illegible', blood_type_last_rejection_note: 'photo floue',
     }],
     emergency_contacts: [{ id: 'ec-1', user_id: USER_ID, name: 'Proche', phone: '0700000000', relation: 'Sœur' }],
   },
@@ -108,6 +111,19 @@ test('GET /public/medical-card/:id.json — signature valide -> 200 json, mêmes
     assert.equal(res.status, 200);
     assert.equal(json.nom, 'Jean Testeur');
     assert.equal(json.bloodType, 'O+');
+  });
+});
+
+test('GET /public/medical-card/:id.json — le motif de refus (lot 16d) ne fuite JAMAIS, même présent sur le profil', async () => {
+  await withServer(async (base) => {
+    const genRes = await fetch(`${base}/api/medical-record/qr`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const { url } = await genRes.json();
+    const jsonUrl = url.replace(/^https:\/\/test\.example/, '').replace('.png', '.json');
+    const json = await (await fetch(`${base}${jsonUrl}`)).json();
+    assert.equal(json.bloodTypeRejectionCode, undefined);
+    assert.equal(json.bloodTypeRejectionNote, undefined);
+    assert.ok(!JSON.stringify(json).includes('illegible'), 'le code de refus ne doit apparaître nulle part dans la réponse');
+    assert.ok(!JSON.stringify(json).includes('floue'), 'la note de refus ne doit apparaître nulle part dans la réponse');
   });
 });
 

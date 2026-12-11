@@ -376,6 +376,11 @@ router.post('/medical-record/blood-type-proof', requireAuth, async (req, res) =>
         blood_type_proof_uploaded_at: new Date().toISOString(),
         blood_type_verified_at: null,
         blood_type_verified_by: null,
+        // Lot 16d : un nouvel envoi rend tout motif de refus précédent
+        // obsolète — jamais laissé affiché contre un nouveau justificatif.
+        blood_type_last_rejection_code: null,
+        blood_type_last_rejection_note: null,
+        blood_type_last_rejection_at: null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', req.user.id)

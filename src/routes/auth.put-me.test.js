@@ -151,3 +151,34 @@ test('PUT /me — sans jeton -> 401, profil non modifié', async () => {
     assert.equal(db.profiles.find((p) => p.id === USER_ID).name, before);
   });
 });
+
+test('PUT /me — expose bloodTypeRejectionCode/Note (lot 16d) quand le profil en a un, sans toucher bloodType', async () => {
+  await withServer(async (base) => {
+    const profile = db.profiles.find((p) => p.id === USER_ID);
+    profile.blood_type_last_rejection_code = 'illegible';
+    profile.blood_type_last_rejection_note = 'photo floue';
+    try {
+      const { status, json } = await putMe(base, TOKEN, { name: 'Sans rapport avec le groupe sanguin' });
+      assert.equal(status, 200);
+      assert.equal(json.medicalRecord.bloodTypeRejectionCode, 'illegible');
+      assert.equal(json.medicalRecord.bloodTypeRejectionNote, 'photo floue');
+    } finally {
+      profile.blood_type_last_rejection_code = null;
+      profile.blood_type_last_rejection_note = null;
+    }
+  });
+});
+
+test('PUT /me — changer bloodType efface le motif de refus précédent (lot 16d)', async () => {
+  await withServer(async (base) => {
+    const profile = db.profiles.find((p) => p.id === USER_ID);
+    profile.blood_type = 'O+';
+    profile.blood_type_last_rejection_code = 'name_mismatch';
+    profile.blood_type_last_rejection_note = 'ancien motif';
+    const { status, json } = await putMe(base, TOKEN, { medicalRecord: { bloodType: 'A+' } });
+    assert.equal(status, 200);
+    assert.equal(json.medicalRecord.bloodType, 'A+');
+    assert.equal(json.medicalRecord.bloodTypeRejectionCode, null, 'le motif doit être effacé par le changement de groupe');
+    assert.equal(json.medicalRecord.bloodTypeRejectionNote, null);
+  });
+});

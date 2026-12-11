@@ -101,6 +101,14 @@ function toUserPayload(authUser, profile, contacts) {
       bloodTypeStatus: p.blood_type_status || 'declared',
       hasBloodTypeProof: !!p.blood_type_proof_path,
       bloodTypeVerifiedAt: p.blood_type_verified_at || null,
+      // Motif du dernier refus (lot 16d) — code + note, jamais le texte
+      // seul : le frontend traduit le code (voir profile.blood_type_rejection_*
+      // dans les i18n). Effacés par la route d'upload (nouvel envoi) et par
+      // le bloc bloodType ci-dessous (changement de valeur) dès qu'ils ne
+      // décrivent plus l'état courant — jamais affichés sur la fiche
+      // publique/PNG (loadMedicalCardData, routes/api.js, ne les lit pas).
+      bloodTypeRejectionCode: p.blood_type_last_rejection_code || null,
+      bloodTypeRejectionNote: p.blood_type_last_rejection_note || null,
       emergencyContacts: (contacts || []).map((c) => ({
         name: c.name, phone: c.phone, relation: c.relation || '',
       })),
@@ -502,6 +510,12 @@ router.put('/me', requireAuth, async (req, res) => {
         patch.blood_type_proof_path = null;
         patch.blood_type_verified_at = null;
         patch.blood_type_verified_by = null;
+        // Lot 16d : un motif de refus attaché à l'ANCIENNE valeur n'a plus
+        // de sens une fois celle-ci changée — même règle que le reste de
+        // ce bloc.
+        patch.blood_type_last_rejection_code = null;
+        patch.blood_type_last_rejection_note = null;
+        patch.blood_type_last_rejection_at = null;
         if (current.blood_type_proof_path) {
           const { error: removeErr } = await supabase.storage.from('blood-type-proofs').remove([current.blood_type_proof_path]);
           if (removeErr) console.error('[auth] suppression justificatif (changement de groupe sanguin) échouée pour', req.user.id, ':', removeErr.message);
