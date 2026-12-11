@@ -326,8 +326,13 @@ alter table doctors enable row level security;
 -- liste que profiles.blood_type_last_rejection_code).
 create table if not exists blood_type_review_log (
   id uuid default gen_random_uuid() primary key,
-  user_id uuid not null references auth.users(id),
-  doctor_id uuid not null references auth.users(id),
+  -- Volontairement SANS clé étrangère sur user_id/doctor_id : seul le
+  -- backend (service_role) écrit dans cette table, et ce journal est
+  -- immuable (triggers plus bas) — une FK bloquerait la suppression d'un
+  -- compte (citoyen ou médecin) tant qu'une ligne du journal le référence,
+  -- ce qu'on ne veut jamais pour un historique d'audit en ajout seul.
+  user_id uuid not null,
+  doctor_id uuid not null,
   event_type text not null check (event_type in ('viewed', 'approved', 'rejected')),
   blood_type_declared text not null,
   proof_path text,
@@ -337,6 +342,15 @@ create table if not exists blood_type_review_log (
 );
 alter table blood_type_review_log enable row level security;
 -- Aucune policy, même principe que doctors/health_centers ci-dessus.
+
+-- Idempotent : sur une base où blood_type_review_log existait déjà avec
+-- des clés étrangères (user_id/doctor_id -> auth.users(id) à l'origine,
+-- ou -> profiles(id)/doctors(user_id) dans une révision intermédiaire
+-- jamais déployée), les supprime pour revenir à de simples uuid sans FK.
+-- Noms de contraintes = convention Postgres par défaut pour une FK
+-- inline non nommée (<table>_<colonne>_fkey).
+alter table blood_type_review_log drop constraint if exists blood_type_review_log_user_id_fkey;
+alter table blood_type_review_log drop constraint if exists blood_type_review_log_doctor_id_fkey;
 
 -- Défense en profondeur : service_role contourne RLS mais PAS les
 -- triggers. Empêche structurellement toute modification/suppression d'une
@@ -358,3 +372,42 @@ drop trigger if exists blood_type_review_log_no_delete on blood_type_review_log;
 create trigger blood_type_review_log_no_delete
   before delete on blood_type_review_log
   for each row execute procedure blood_type_review_log_immutable();
+
+-- ============================================================================
+-- DURCISSEMENT — aucun accès direct du client aux tables (audit sécurité
+-- post-lot 16). Confirmé par grep exhaustif de public/*.jsx et
+-- public/supabase-client.js : le seul usage du SDK Supabase côté
+-- navigateur est l'authentification (signInWithOAuth / getSession /
+-- exchangeCodeForSession) — aucun .from(), .rpc(), .storage., ni canal
+-- realtime nulle part. Tout le reste du CRUD passe déjà par le backend
+-- (service_role, qui contourne RLS ET les grants ci-dessous).
+--
+-- Déclencheur : la policy "Users manage own profile" (for all using
+-- (auth.uid() = id), sans with check séparé) ne filtre que les LIGNES,
+-- jamais les COLONNES — combinée aux grants larges par défaut de Supabase
+-- pour anon/authenticated, elle permettait d'écrire n'importe quelle
+-- colonne de sa propre ligne profiles (blood_type_status,
+-- blood_type_verified_at/_by, is_test_account...) directement via l'API
+-- REST, en contournant toute la validation du backend (PUT /me, voir
+-- CLAUDE.md, Conventions de code).
+-- ============================================================================
+
+-- 1) Supprime les 4 policies "for all" — elles accordaient un accès total
+--    (SELECT/INSERT/UPDATE/DELETE) à sa propre ligne, sans restriction de
+--    colonne, directement via l'API REST.
+drop policy if exists "Users manage own profile" on profiles;
+drop policy if exists "Users manage own contacts" on emergency_contacts;
+drop policy if exists "Users manage own training" on training_progress;
+drop policy if exists "Users manage own notifications" on notifications;
+
+-- 2) 2e couche indépendante (niveau table, pas ligne) : même si une policy
+--    était un jour réintroduite par erreur, ceci bloque encore l'accès.
+--    `all` (plutôt que juste insert/update/delete/select) couvre aussi
+--    truncate/references/trigger.
+revoke all on all tables in schema public from anon, authenticated;
+
+-- 3) Même protection pour toute table créée APRÈS ce script par le même
+--    rôle (typiquement postgres dans l'éditeur SQL Supabase) — sans ça,
+--    une nouvelle table reçoit par défaut les grants larges standard de
+--    Supabase pour anon/authenticated.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
