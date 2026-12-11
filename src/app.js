@@ -70,6 +70,13 @@ export function createApp() {
   app.use(express.json({ limit: '8mb' }));
   app.use((req, _res, next) => { console.log(`${req.method} ${req.url}`); next(); });
 
+  // Route propre /pro (lot 16c) — express.static seul ne résout pas une
+  // URL sans extension vers pro.html (il faudrait soit un dossier pro/
+  // avec un index.html, soit l'option `extensions`) ; une route explicite
+  // sert le même fichier, sans redirection, et reste exacte quelle que
+  // soit la configuration de express.static ci-dessous.
+  app.get('/pro', (_req, res) => res.sendFile(join(PUBLIC_DIR, 'pro.html')));
+
   app.use(express.static(PUBLIC_DIR));
 
   app.get('/api', (_req, res) => res.json({

@@ -102,6 +102,29 @@ async function postDecision(base, token, userId, body) {
   });
 }
 
+test('GET /pro — sert pro.html (route propre, lot 16c)', async () => {
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/pro`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /html/);
+    const body = await res.text();
+    assert.match(body, /pro-app\.jsx/, 'la page /pro doit charger pro-app.jsx');
+  });
+});
+
+test('Les 3 routes /api/pro/blood-type/* portent Cache-Control: no-store (lot 16c)', async () => {
+  await withGlobalFlag('true', async () => {
+    await withServer(async (base) => {
+      const queueRes = await getQueue(base, TOKEN_DOCTOR);
+      assert.equal(queueRes.headers.get('cache-control'), 'no-store');
+      const proofRes = await getProofUrl(base, TOKEN_DOCTOR, CITIZEN_ID);
+      assert.equal(proofRes.headers.get('cache-control'), 'no-store');
+      const decisionRes = await postDecision(base, TOKEN_DOCTOR, 'already-done-cache-test', { decision: 'approved' });
+      assert.equal(decisionRes.headers.get('cache-control'), 'no-store');
+    });
+  });
+});
+
 test('Compte citoyen (pas médecin) -> 403 sur les 3 routes', async () => {
   await withGlobalFlag('true', async () => {
     await withServer(async (base) => {

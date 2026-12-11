@@ -93,6 +93,8 @@ const decisionLimiter = rateLimit({
 // ci-dessous (pas de select('*')) et par le .map() qui ne recopie que ces
 // 4 champs vers la réponse JSON.
 router.get('/pro/blood-type/queue', requireAuth, requireDoctor, queueLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store'); // données de santé — jamais en cache (lot 16c)
+  res.set('Pragma', 'no-cache');
   if (!isFeatureEnabledForDoctor(req.doctor)) return sendUnavailable(res);
   try {
     let query = supabase
@@ -116,6 +118,8 @@ router.get('/pro/blood-type/queue', requireAuth, requireDoctor, queueLimiter, as
 // 'viewed' ne s'écrit pas, on NE GÉNÈRE PAS l'URL signée — jamais un accès
 // au justificatif qui ne serait pas journalisé.
 router.get('/pro/blood-type/:userId/proof-url', requireAuth, requireDoctor, proofUrlLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
   if (!isFeatureEnabledForDoctor(req.doctor)) return sendUnavailable(res);
   const { userId } = req.params;
   try {
@@ -156,6 +160,8 @@ router.get('/pro/blood-type/:userId/proof-url', requireAuth, requireDoctor, proo
 
 // ─── Décision ────────────────────────────────────────────────────────────────
 router.post('/pro/blood-type/:userId/decision', requireAuth, requireDoctor, decisionLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
   if (!isFeatureEnabledForDoctor(req.doctor)) return sendUnavailable(res);
   const { userId } = req.params;
   const { decision, reasonCode, reasonNote } = req.body || {};
