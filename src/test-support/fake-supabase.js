@@ -128,18 +128,35 @@ class FakeQueryBuilder {
   }
 }
 
-// Stub minimal — aucune route couverte par les tests LOT 14a n'exerce
-// réellement le contenu du Storage (upload/download de justificatif de
-// groupe sanguin, hors périmètre) ; ces méthodes existent seulement pour que
-// le code appelant (ex. PUT /me quand bloodType change) ne plante pas avec
-// "is not a function" s'il les atteint incidemment.
+// Suivi en mémoire des octets par "bucket:chemin" (lot 16) — permet un
+// aller-retour upload -> download/createSignedUrl réellement fonctionnel,
+// nécessaire pour tester de bout en bout le justificatif de groupe sanguin
+// (lot 16) et la future file d'attente médecin (lot 16b). remove() retire
+// bien l'entrée, download()/createSignedUrl() échouent proprement si rien
+// n'a été téléversé à ce chemin.
 function createFakeStorage() {
+  const files = new Map();
+
   return {
-    from() {
+    from(bucket) {
       return {
-        async remove() { return { data: null, error: null }; },
-        async upload() { return { data: { path: 'fake/path' }, error: null }; },
-        async download() { return { data: null, error: { message: 'fake-supabase: download non simulé' } }; },
+        async upload(path, buffer) {
+          files.set(`${bucket}:${path}`, Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer));
+          return { data: { path }, error: null };
+        },
+        async download(path) {
+          const buf = files.get(`${bucket}:${path}`);
+          if (!buf) return { data: null, error: { message: 'fake-supabase: fichier introuvable' } };
+          return { data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) }, error: null };
+        },
+        async remove(paths) {
+          (paths || []).forEach((p) => files.delete(`${bucket}:${p}`));
+          return { data: null, error: null };
+        },
+        async createSignedUrl(path, expiresIn) {
+          if (!files.has(`${bucket}:${path}`)) return { data: null, error: { message: 'fake-supabase: fichier introuvable' } };
+          return { data: { signedUrl: `https://fake-signed-url.test/${bucket}/${path}?exp=${expiresIn}` }, error: null };
+        },
       };
     },
   };

@@ -133,6 +133,10 @@
     // (compatibilité d'anciennes APK déjà installées, voir CLAUDE.md).
     home: () => req('/api/home'),
     me: () => req('/api/me'),
+    // config() : publique, sans session — sert notamment à savoir si
+    // l'interface d'envoi du justificatif de groupe sanguin doit être
+    // affichée (lot 16-0, voir screen-profile.jsx).
+    config: () => req('/api/config'),
 
     // Chat IA
     chat: (message, lang, conversationId) =>

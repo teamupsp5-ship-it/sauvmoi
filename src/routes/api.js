@@ -5,6 +5,7 @@ import { EMERGENCY_NUMBERS } from '../data/emergency-numbers.js';
 import { supabase } from '../supabase.js';
 import { requireAuth } from './auth.js';
 import { validateProofDataUrl } from '../validate.js';
+import { isBloodTypeVerificationGloballyEnabled, isBloodTypeVerificationEnabledForUser } from '../feature-flags.js';
 import QRCode from 'qrcode';
 import sharp from 'sharp';
 import { buildMedicalCardSvg, buildUnavailableCardSvg } from '../medical-card.js';
@@ -172,6 +173,12 @@ router.get('/config', (req, res) => {
   res.json({
     supabaseUrl: process.env.SUPABASE_URL || null,
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null,
+    // Drapeau global uniquement (lot 16-0) — ne reflète jamais l'exception
+    // is_test_account d'un utilisateur précis : cette route est publique,
+    // sans session, donc sans utilisateur à qui rattacher une exception.
+    // Les comptes de test valident la fonctionnalité via des appels API
+    // directs pendant que le drapeau global reste OFF.
+    bloodTypeVerificationEnabled: isBloodTypeVerificationGloballyEnabled(),
   });
 });
 
@@ -322,9 +329,15 @@ router.post('/medical-record/blood-type-proof', requireAuth, async (req, res) =>
   try {
     const { data: current } = await supabase
       .from('profiles')
-      .select('blood_type_proof_path')
+      .select('blood_type_proof_path, is_test_account')
       .eq('id', req.user.id)
       .maybeSingle();
+    // Drapeau de désactivation (lot 16-0) : réponse générique 404, pas 403 —
+    // ne distingue pas "fonctionnalité désactivée" de "route inexistante"
+    // pour qui la sonde sans y avoir droit.
+    if (!isBloodTypeVerificationEnabledForUser(current)) {
+      return res.status(404).json({ error: 'Introuvable' });
+    }
 
     const ext = PROOF_EXT_BY_MIME[check.mime];
     const path = `${req.user.id}/proof.${ext}`;
@@ -372,9 +385,12 @@ router.delete('/medical-record/blood-type-proof', requireAuth, async (req, res) 
   try {
     const { data: current } = await supabase
       .from('profiles')
-      .select('blood_type_proof_path')
+      .select('blood_type_proof_path, is_test_account')
       .eq('id', req.user.id)
       .maybeSingle();
+    if (!isBloodTypeVerificationEnabledForUser(current)) {
+      return res.status(404).json({ error: 'Introuvable' });
+    }
 
     if (current?.blood_type_proof_path) {
       const { error: removeErr } = await supabase.storage.from('blood-type-proofs').remove([current.blood_type_proof_path]);
@@ -415,10 +431,13 @@ router.get('/medical-record/blood-type-proof', requireAuth, async (req, res) => 
   try {
     const { data: profile, error: profileErr } = await supabase
       .from('profiles')
-      .select('blood_type_proof_path')
+      .select('blood_type_proof_path, is_test_account')
       .eq('id', req.user.id)
       .maybeSingle();
     if (profileErr) throw profileErr;
+    if (!isBloodTypeVerificationEnabledForUser(profile)) {
+      return res.status(404).json({ error: 'Introuvable' });
+    }
     if (!profile?.blood_type_proof_path) return res.status(404).json({ error: 'Aucun justificatif' });
 
     const { data: fileData, error: downloadErr } = await supabase.storage

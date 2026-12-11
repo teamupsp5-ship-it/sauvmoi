@@ -712,6 +712,15 @@ function ProfileMedical({ nav }) {
   const [proofUploading, setProofUploading] = useState(false);
   const [proofError, setProofError] = useState('');
   const proofRef = useRef(null);
+  // Drapeau de désactivation (lot 16-0) : par défaut caché (échec fermé,
+  // cohérent avec le reste de l'app) tant que la réponse de /api/config
+  // n'est pas revenue — jamais un flash du bouton d'envoi avant de le
+  // masquer. Le statut "déclaré, non vérifié" (BloodTypeStatusNote) reste
+  // affiché quel que soit ce drapeau, lui, inchangé.
+  const [proofUiEnabled, setProofUiEnabled] = useState(false);
+  useEffect(() => {
+    window.API.config().then((cfg) => setProofUiEnabled(!!cfg.bloodTypeVerificationEnabled)).catch(() => {});
+  }, []);
 
   function applyProofResult(data) {
     const updatedUser = {
@@ -854,6 +863,8 @@ function ProfileMedical({ nav }) {
               {med.bloodType && (
                 <>
                   <BloodTypeStatusNote t={t} status={med.bloodTypeStatus} />
+                  {proofUiEnabled && (
+                  <>
                   <input
                     ref={proofRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
                     style={{ display: 'none' }} onChange={handleProofFile}
@@ -878,6 +889,8 @@ function ProfileMedical({ nav }) {
                     <div style={{ marginTop: 10 }}>
                       <Banner variant="danger" icon="alert-circle" text={proofError} />
                     </div>
+                  )}
+                  </>
                   )}
                 </>
               )}

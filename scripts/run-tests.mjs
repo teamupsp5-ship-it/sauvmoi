@@ -31,6 +31,8 @@ const NODE_TEST_FILES = [
   'src/routes/chat.route.test.js',
   'src/routes/api.health-centers.test.js',
   'src/schema-consistency.test.js',
+  'src/feature-flags.test.js',
+  'src/routes/api.blood-type-proof.test.js',
 ];
 
 let failures = 0;
