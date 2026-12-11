@@ -263,6 +263,13 @@ window.I18N_FR = {
   'profile.blood_type_proof_remove': 'Retirer',
   'profile.blood_type_proof_upload_failed': "Échec de l'envoi du justificatif. Réessayez.",
   'profile.blood_type_proof_remove_failed': 'Échec du retrait du justificatif. Réessayez.',
+  // Motifs de refus (lot 16a-SQL) — mêmes codes que
+  // profiles.blood_type_last_rejection_code / blood_type_review_log.reason_code.
+  'profile.blood_type_rejection_illegible': 'Photo illisible',
+  'profile.blood_type_rejection_name_mismatch': 'Le nom ne correspond pas',
+  'profile.blood_type_rejection_type_mismatch': 'Le document ne correspond pas au groupe sanguin déclaré',
+  'profile.blood_type_rejection_not_accepted': 'Type de document non accepté',
+  'profile.blood_type_rejection_other': 'Autre motif',
   'profile.height_weight': 'Taille / Poids',
   'profile.allergies': 'Allergies',
   'profile.conditions': 'Antécédents',

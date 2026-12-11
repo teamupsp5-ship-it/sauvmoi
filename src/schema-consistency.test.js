@@ -74,6 +74,9 @@ const CODE_MANIFEST = {
     'blood_type', 'height', 'weight', 'allergies', 'conditions',
     'qr_generated_at',
     'blood_type_status', 'blood_type_proof_path', 'blood_type_verified_at', 'blood_type_verified_by',
+    // Lot 16 — validation du groupe sanguin par un médecin.
+    'is_test_account', 'blood_type_proof_uploaded_at',
+    'blood_type_last_rejection_code', 'blood_type_last_rejection_note', 'blood_type_last_rejection_at',
     'updated_at',
   ],
   emergency_contacts: ['id', 'user_id', 'name', 'phone', 'relation', 'created_at'],

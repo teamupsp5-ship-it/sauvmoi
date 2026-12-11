@@ -263,6 +263,13 @@ window.I18N_EN = {
   'profile.blood_type_proof_remove': 'Remove',
   'profile.blood_type_proof_upload_failed': 'Failed to upload the proof. Please try again.',
   'profile.blood_type_proof_remove_failed': 'Failed to remove the proof. Please try again.',
+  // Rejection reasons (lot 16a-SQL) — same codes as
+  // profiles.blood_type_last_rejection_code / blood_type_review_log.reason_code.
+  'profile.blood_type_rejection_illegible': 'Illegible photo',
+  'profile.blood_type_rejection_name_mismatch': "Name doesn't match",
+  'profile.blood_type_rejection_type_mismatch': "Document doesn't match the declared blood type",
+  'profile.blood_type_rejection_not_accepted': 'Document type not accepted',
+  'profile.blood_type_rejection_other': 'Other reason',
   'profile.height_weight': 'Height / Weight',
   'profile.allergies': 'Allergies',
   'profile.conditions': 'History',

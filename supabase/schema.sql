@@ -265,3 +265,96 @@ insert into health_centers (id, name, type, lat, lng, phone, address, source) va
   ('seed/pmi-bardot', 'PMI Bardot San Pedro', 'centre_sante', 4.771569, -6.654413, null, null, 'seed-manuel'),
   ('seed/centre-antituberculeux', 'Centre Antituberculeux de San-Pédro', 'centre_sante', 4.757890, -6.642369, '+225 27 34 71 69 28', null, 'seed-manuel')
 on conflict (id) do nothing;
+
+-- ============================================================================
+-- MIGRATION — validation du groupe sanguin par un médecin (lot 16)
+--
+-- Désactivée en production par défaut (voir BLOOD_TYPE_VERIFICATION_ENABLED,
+-- src/feature-flags.js, lot 16-0) tant que l'autorisation ARTCI n'est pas
+-- obtenue. Ce bloc prépare uniquement les structures — aucune route
+-- n'écrit encore dans doctors/blood_type_review_log avant le lot 16b.
+-- ============================================================================
+
+-- Comptes de test citoyens : un profil marqué is_test_account garde l'accès
+-- à l'envoi de justificatif même si le drapeau global est OFF (lot 16-0) —
+-- jamais activé pour un vrai compte, à poser à la main dans Supabase.
+alter table profiles add column if not exists is_test_account boolean not null default false;
+
+-- Horodatage du dernier envoi — manquant jusqu'ici, nécessaire pour trier
+-- la file d'attente médecin par ancienneté (lot 16b).
+alter table profiles add column if not exists blood_type_proof_uploaded_at timestamptz;
+
+-- Motif du dernier refus en CODE fermé (pas du texte libre comme seule
+-- source — plus simple à analyser/traduire) + note facultative courte.
+-- Effacés dès que l'utilisateur envoie un nouveau justificatif, change
+-- bloodType, ou qu'un médecin valide (voir routes/auth.js et routes/pro.js,
+-- lot 16b) — jamais affichés sur la fiche publique/PNG, uniquement sur
+-- l'écran profil de l'utilisateur lui-même.
+alter table profiles add column if not exists blood_type_last_rejection_code text;
+alter table profiles drop constraint if exists profiles_blood_type_last_rejection_code_check;
+alter table profiles add constraint profiles_blood_type_last_rejection_code_check
+  check (blood_type_last_rejection_code in ('illegible', 'name_mismatch', 'type_mismatch', 'not_accepted', 'other'));
+alter table profiles add column if not exists blood_type_last_rejection_note text;
+alter table profiles drop constraint if exists profiles_blood_type_last_rejection_note_check;
+alter table profiles add constraint profiles_blood_type_last_rejection_note_check
+  check (char_length(blood_type_last_rejection_note) <= 140);
+alter table profiles add column if not exists blood_type_last_rejection_at timestamptz;
+
+-- Comptes médecins — créés à la main, jamais en libre inscription (voir
+-- CLAUDE.md, Décisions techniques). Table séparée de profiles : ne touche
+-- jamais au profil citoyen existant d'une même personne (qui peut très
+-- bien aussi avoir son propre compte Sauv'Moi par ailleurs), révocation
+-- triviale (active = false), et porte nativement le statut "compte de
+-- test" sans toucher à profiles.is_test_account (deux listes distinctes :
+-- citoyens de test d'un côté, médecins de test de l'autre).
+create table if not exists doctors (
+  user_id uuid primary key references auth.users(id),
+  full_name text not null,
+  license_number text,
+  active boolean not null default true,
+  is_test_account boolean not null default false,
+  created_at timestamptz not null default now(),
+  created_by text
+);
+alter table doctors enable row level security;
+-- Aucune policy, volontairement — même principe que health_centers (voir
+-- CLAUDE.md, section Sécurité) : seul le backend service_role y accède,
+-- l'absence de policy empêche tout accès direct anon/authenticated.
+
+-- Journal d'audit en AJOUT SEUL : qui a consulté quel justificatif, qui a
+-- décidé quoi, quand, avec quel motif (code + note ≤140 caractères, même
+-- liste que profiles.blood_type_last_rejection_code).
+create table if not exists blood_type_review_log (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null references auth.users(id),
+  doctor_id uuid not null references auth.users(id),
+  event_type text not null check (event_type in ('viewed', 'approved', 'rejected')),
+  blood_type_declared text not null,
+  proof_path text,
+  reason_code text check (reason_code in ('illegible', 'name_mismatch', 'type_mismatch', 'not_accepted', 'other')),
+  reason_note text check (char_length(reason_note) <= 140),
+  created_at timestamptz not null default now()
+);
+alter table blood_type_review_log enable row level security;
+-- Aucune policy, même principe que doctors/health_centers ci-dessus.
+
+-- Défense en profondeur : service_role contourne RLS mais PAS les
+-- triggers. Empêche structurellement toute modification/suppression d'une
+-- ligne du journal, même par un futur bug de code qui appellerait
+-- .update()/.delete() sur cette table par erreur — "ajout seul" devient
+-- une garantie de la base, pas seulement une convention de code.
+create or replace function blood_type_review_log_immutable() returns trigger as $$
+begin
+  raise exception 'blood_type_review_log est en ajout seul : % interdit', TG_OP;
+end;
+$$ language plpgsql;
+
+drop trigger if exists blood_type_review_log_no_update on blood_type_review_log;
+create trigger blood_type_review_log_no_update
+  before update on blood_type_review_log
+  for each row execute procedure blood_type_review_log_immutable();
+
+drop trigger if exists blood_type_review_log_no_delete on blood_type_review_log;
+create trigger blood_type_review_log_no_delete
+  before delete on blood_type_review_log
+  for each row execute procedure blood_type_review_log_immutable();
