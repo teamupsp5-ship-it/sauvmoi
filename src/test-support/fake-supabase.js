@@ -18,8 +18,12 @@
 // les ROUTES appellent le client avec la forme attendue et réagissent
 // correctement au contenu de { data, error } renvoyé, rien de plus.
 
+// Filtres typés ({col, op, val}) — 'eq' (égalité stricte) et 'in' (lot 17,
+// nécessaire pour la résolution de noms par lot dans GET /api/pro/history :
+// WHERE id IN (...) plutôt que rapatrier toute la table, cohérent avec la
+// minimisation du lot 16).
 function matchesFilters(row, filters) {
-  return filters.every(([col, val]) => row[col] === val);
+  return filters.every(({ col, op, val }) => (op === 'in' ? val.includes(row[col]) : row[col] === val));
 }
 
 class FakeQueryBuilder {
@@ -37,7 +41,8 @@ class FakeQueryBuilder {
   }
 
   select() { this.returning = true; return this; }
-  eq(col, val) { this.filters.push([col, val]); return this; }
+  eq(col, val) { this.filters.push({ col, op: 'eq', val }); return this; }
+  in(col, val) { this.filters.push({ col, op: 'in', val }); return this; }
   order(col, { ascending = true } = {}) { this.orderCol = col; this.orderAsc = ascending; return this; }
   update(patch) { this.op = 'update'; this.payload = patch; return this; }
   delete() { this.op = 'delete'; return this; }

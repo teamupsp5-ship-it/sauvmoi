@@ -254,4 +254,115 @@ router.post('/pro/blood-type/:userId/decision', requireAuth, requireDoctor, deci
   }
 });
 
+// ─── Profil du médecin connecté ─────────────────────────────────────────────
+// Corrige le libellé « Connecté en tant que » vide côté /pro (lot 17) :
+// POST /api/auth/login renvoie le profil CITOYEN (profiles.name), pas
+// doctors.full_name — un compte médecin n'a généralement pas de ligne
+// profiles exploitable. Cette route est la seule source de full_name pour
+// le frontend. decisionsToday ne nécessite aucun scope test-profils
+// supplémentaire : un médecin de test ne peut déjà décider QUE sur des
+// profils de test (imposé à l'écriture par POST /decision), donc ses
+// lignes de journal sont structurellement déjà scopées.
+router.get('/pro/me', requireAuth, requireDoctor, queueLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
+  if (!isFeatureEnabledForDoctor(req.doctor)) return sendUnavailable(res);
+  try {
+    const { data: logs, error } = await supabase
+      .from('blood_type_review_log')
+      .select('*')
+      .eq('doctor_id', req.user.id);
+    if (error) throw error;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const decisionsToday = (logs || []).filter((l) =>
+      (l.event_type === 'approved' || l.event_type === 'rejected') && new Date(l.created_at) >= todayStart
+    ).length;
+    res.json({ fullName: req.doctor.full_name || '', decisionsToday });
+  } catch (e) {
+    console.error('[pro] profil médecin échoué pour', req.user.id, ':', e.message);
+    res.status(500).json({ error: 'Profil indisponible' });
+  }
+});
+
+// ─── Historique des décisions ───────────────────────────────────────────────
+// Pagination/filtrage faits EN MÉMOIRE applicative (pas de .range() côté
+// PostgREST) : journal d'audit à échelle pilote, pas de volume justifiant
+// une optimisation DB ici — voir CLAUDE.md, Décisions techniques, lot 17.
+// Colonnes de réponse explicites (jamais proof_path ni aucune URL), noms
+// résolus par jointure applicative (profiles.name / doctors.full_name via
+// .in(), pas une jointure SQL) plutôt qu'une migration de schéma.
+const HISTORY_PAGE_SIZE = 20;
+
+router.get('/pro/history', requireAuth, requireDoctor, queueLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
+  if (!isFeatureEnabledForDoctor(req.doctor)) return sendUnavailable(res);
+
+  const filter = req.query.filter;
+  if (filter !== undefined && filter !== 'approved' && filter !== 'rejected') {
+    return res.status(400).json({ error: 'Filtre invalide' });
+  }
+  const pageParsed = parseInt(req.query.page, 10);
+  const page = Number.isFinite(pageParsed) && pageParsed >= 1 ? pageParsed : 1;
+
+  try {
+    const { data: allLogs, error: logErr } = await supabase
+      .from('blood_type_review_log')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (logErr) throw logErr;
+
+    // 'viewed' n'est jamais une décision — exclu avant tout filtre/pagination.
+    let rows = (allLogs || []).filter((l) => l.event_type === 'approved' || l.event_type === 'rejected');
+    if (filter) rows = rows.filter((l) => l.event_type === filter);
+
+    if (mustScopeToTestProfiles()) {
+      const { data: testProfiles, error: tpErr } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('is_test_account', true);
+      if (tpErr) throw tpErr;
+      const testIds = new Set((testProfiles || []).map((p) => p.id));
+      rows = rows.filter((l) => testIds.has(l.user_id));
+    }
+
+    const total = rows.length;
+    const start = (page - 1) * HISTORY_PAGE_SIZE;
+    const pageRows = rows.slice(start, start + HISTORY_PAGE_SIZE);
+
+    const userIds = [...new Set(pageRows.map((r) => r.user_id))];
+    const doctorIds = [...new Set(pageRows.map((r) => r.doctor_id))];
+    const [{ data: profiles, error: profErr }, { data: doctorsRows, error: docErr }] = await Promise.all([
+      userIds.length
+        ? supabase.from('profiles').select('id, name').in('id', userIds)
+        : Promise.resolve({ data: [], error: null }),
+      doctorIds.length
+        ? supabase.from('doctors').select('user_id, full_name').in('user_id', doctorIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (profErr) throw profErr;
+    if (docErr) throw docErr;
+    const nameById = new Map((profiles || []).map((p) => [p.id, p.name || '']));
+    const doctorNameById = new Map((doctorsRows || []).map((d) => [d.user_id, d.full_name || '']));
+
+    res.json({
+      page, pageSize: HISTORY_PAGE_SIZE, total,
+      items: pageRows.map((r) => ({
+        id: r.id,
+        date: r.created_at,
+        name: nameById.get(r.user_id) || '',
+        bloodType: r.blood_type_declared || '',
+        decision: r.event_type,
+        reasonCode: r.reason_code || null,
+        reasonNote: r.reason_note || null,
+        doctorName: doctorNameById.get(r.doctor_id) || '',
+      })),
+    });
+  } catch (e) {
+    console.error('[pro] historique échoué :', e.message);
+    res.status(500).json({ error: 'Historique indisponible' });
+  }
+});
+
 export default router;

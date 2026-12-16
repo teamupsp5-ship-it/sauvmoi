@@ -34,6 +34,7 @@ const NODE_TEST_FILES = [
   'src/feature-flags.test.js',
   'src/routes/api.blood-type-proof.test.js',
   'src/routes/pro.test.js',
+  'src/routes/pro.me-history.test.js',
 ];
 
 let failures = 0;
