@@ -42,36 +42,19 @@ const chatLimiter = rateLimit({
   message: { error: 'Trop de messages envoyés. Réessayez dans quelques minutes. / Too many messages sent. Please try again in a few minutes.' },
 });
 
-// Historique : seed de conversations pour la sidebar desktop
-function seedConversations() {
-  const db = get();
-  if (Object.keys(db.conversations).length) return;
-  const samples = [
-    { title: 'Brûlure légère · main', lang: 'FR' },
-    { title: 'Doit-on appeler le SAMU ?', lang: 'FR' },
-    { title: 'Massage cardiaque · rythme', lang: 'FR' },
-    { title: "Crise d'asthme — enfant", lang: 'FR' },
-  ];
-  for (const s of samples) {
-    const id = uid('conv');
-    db.conversations[id] = { id, title: s.title, lang: s.lang, messages: [], updatedAt: Date.now() };
+// Rétention des conversations (lot 18-0) : purgée à chaque écriture, pas de
+// tâche cron dédiée — ce store est un fichier JSON local au process
+// (src/store.js), pas une base ; une purge à l'écriture suffit et évite
+// d'ajouter un scheduler pour un store déjà minimal.
+const CONVERSATION_RETENTION_DAYS = 30;
+const CONVERSATION_RETENTION_MS = CONVERSATION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+function purgeOldConversations(db) {
+  const cutoff = Date.now() - CONVERSATION_RETENTION_MS;
+  for (const [id, conv] of Object.entries(db.conversations)) {
+    if (conv.updatedAt < cutoff) delete db.conversations[id];
   }
-  save();
 }
-seedConversations();
-
-router.get('/conversations', (req, res) => {
-  const list = Object.values(get().conversations)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map(({ id, title, lang, updatedAt, messages }) => ({ id, title, lang, updatedAt, count: messages.length }));
-  res.json(list);
-});
-
-router.get('/conversations/:id', (req, res) => {
-  const c = get().conversations[req.params.id];
-  if (!c) return res.status(404).json({ error: 'conversation inconnue' });
-  res.json(c);
-});
 
 // POST /api/chat — envoie un message, reçoit la réponse IA. requireAuth
 // avant chatLimiter : le keyGenerator du limiteur a besoin de req.user.id.
@@ -87,10 +70,20 @@ router.post('/chat', requireAuth, chatLimiter, async (req, res) => {
   const safeLang = lang === 'EN' ? 'EN' : 'FR';
 
   const db = get();
+  purgeOldConversations(db);
+
+  // Propriété (lot 18-0) : une conversation n'appartient qu'à l'utilisateur
+  // qui l'a créée (userId posé ci-dessous). Un conversationId qui ne
+  // correspond à aucune conversation À SOI (introuvable, appartenant à un
+  // autre compte, OU une conversation ancienne sans userId — legacy,
+  // désormais inaccessible par construction) est traité EXACTEMENT comme
+  // "pas d'id fourni" : on démarre une nouvelle conversation, sans jamais
+  // lire ni transmettre à l'IA le contexte d'un autre utilisateur.
   let conv = conversationId && db.conversations[conversationId];
+  if (conv && conv.userId !== req.user.id) conv = null;
   if (!conv) {
     const id = uid('conv');
-    conv = { id, title: message.slice(0, 40), lang: safeLang, messages: [], updatedAt: Date.now() };
+    conv = { id, title: message.slice(0, 40), lang: safeLang, userId: req.user.id, messages: [], updatedAt: Date.now() };
     db.conversations[id] = conv;
   }
 

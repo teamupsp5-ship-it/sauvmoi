@@ -16,14 +16,19 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeSupabase } from '../test-support/fake-supabase.js';
+import { get as getStore } from '../store.js';
 
 const TOKEN_A = 'token-user-a'; // dédié au test 429 (consomme tout son quota)
 const TOKEN_B = 'token-user-b'; // dédié au cas passant, quota intact
+const TOKEN_OWNER = 'token-user-owner'; // lot 18-0 — propriétaire d'une conversation
+const TOKEN_OTHER = 'token-user-other'; // lot 18-0 — tente de réutiliser la conversation d'un autre
 
 const { supabase: fakeSupabase } = createFakeSupabase({
   users: {
     [TOKEN_A]: { id: 'user-a', email: 'a@test.local', user_metadata: {} },
     [TOKEN_B]: { id: 'user-b', email: 'b@test.local', user_metadata: {} },
+    [TOKEN_OWNER]: { id: 'user-owner', email: 'owner@test.local', user_metadata: {} },
+    [TOKEN_OTHER]: { id: 'user-other', email: 'other@test.local', user_metadata: {} },
   },
 });
 
@@ -96,5 +101,59 @@ test('POST /api/chat — message absent -> 400', async () => {
     const { status, json } = await postChat(base, TOKEN_B, {});
     assert.equal(status, 400);
     assert.match(json.error, /message requis/i);
+  });
+});
+
+test('GET /api/conversations et /api/conversations/:id — routes supprimées (lot 18-0), 404', async () => {
+  await withServer(async (base) => {
+    const res1 = await fetch(`${base}/api/conversations`);
+    assert.equal(res1.status, 404);
+    const res2 = await fetch(`${base}/api/conversations/whatever`);
+    assert.equal(res2.status, 404);
+  });
+});
+
+test('POST /api/chat — propriété : un autre utilisateur ne peut pas réutiliser la conversation d\'autrui (lot 18-0)', async () => {
+  await withServer(async (base) => {
+    const first = await postChat(base, TOKEN_OWNER, { message: 'Question du propriétaire' });
+    assert.equal(first.status, 200);
+    const ownerConvId = first.json.conversationId;
+    assert.equal(getStore().conversations[ownerConvId].messages.length, 2);
+
+    const second = await postChat(base, TOKEN_OTHER, { message: 'Je tente de rejoindre la conv d\'un autre', conversationId: ownerConvId });
+    assert.equal(second.status, 200);
+    assert.notEqual(second.json.conversationId, ownerConvId, 'une NOUVELLE conversation doit être créée, pas une réutilisation');
+
+    // La conversation du propriétaire n'a reçu aucun message supplémentaire —
+    // aucun contexte de l'autre utilisateur n'y a été lu ni mélangé.
+    assert.equal(getStore().conversations[ownerConvId].messages.length, 2);
+    assert.equal(getStore().conversations[ownerConvId].userId, 'user-owner');
+  });
+});
+
+test('POST /api/chat — une conversation legacy sans userId devient inaccessible (lot 18-0)', async () => {
+  await withServer(async (base) => {
+    const legacyId = 'conv_legacy_sans_userid';
+    getStore().conversations[legacyId] = {
+      id: legacyId, title: 'Ancienne conversation', lang: 'FR', messages: [{ role: 'user', content: 'ancien message', at: Date.now() }], updatedAt: Date.now(),
+    };
+    const res = await postChat(base, TOKEN_OTHER, { message: 'Nouveau message', conversationId: legacyId });
+    assert.equal(res.status, 200);
+    assert.notEqual(res.json.conversationId, legacyId);
+    assert.equal(getStore().conversations[legacyId].messages.length, 1, 'la conversation legacy ne doit recevoir aucun nouveau message');
+  });
+});
+
+test('POST /api/chat — purge les conversations de plus de 30 jours à chaque écriture (lot 18-0)', async () => {
+  await withServer(async (base) => {
+    const oldId = 'conv_tres_ancienne';
+    const THIRTY_ONE_DAYS_MS = 31 * 24 * 60 * 60 * 1000;
+    getStore().conversations[oldId] = {
+      id: oldId, title: 'Trop vieille', lang: 'FR', userId: 'user-owner', messages: [], updatedAt: Date.now() - THIRTY_ONE_DAYS_MS,
+    };
+    assert.ok(getStore().conversations[oldId]);
+    const res = await postChat(base, TOKEN_OTHER, { message: 'déclenche une purge' });
+    assert.equal(res.status, 200);
+    assert.equal(getStore().conversations[oldId], undefined, 'la conversation vieille de plus de 30 jours doit avoir été purgée');
   });
 });

@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const DB_PATH = join(__dirname, '..', '.data', 'db.json');
 
 const empty = {
-  conversations: {},   // id -> { id, title, lang, messages:[], updatedAt }
+  conversations: {},   // id -> { id, title, lang, userId, messages:[], updatedAt } — userId absent = conversation legacy, inaccessible (lot 18-0)
   sosAlerts: {},       // id -> alert
   notifications: {},   // id -> { id, userId, alertId, message, lat, lng, createdAt, read }
 };

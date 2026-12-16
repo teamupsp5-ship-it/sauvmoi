@@ -141,7 +141,6 @@
     // Chat IA
     chat: (message, lang, conversationId) =>
       req('/api/chat', { method: 'POST', body: { message, lang, conversationId } }),
-    conversations: () => req('/api/conversations'),
 
     // SOS
     sosTrigger: (loc = {}) => req('/api/sos/trigger', { method: 'POST', body: loc }),
