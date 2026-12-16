@@ -23,3 +23,8 @@ Thumbs.db
 # nouvelle release doit être signée avec la MÊME clé que la précédente).
 *.keystore
 *.jks
+
+# Dossier de passation design (captures + inventaire) — généré localement
+# avec des données fictives, jamais commité.
+design-handoff/
+design-handoff.zip
